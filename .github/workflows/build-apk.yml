@@ -1,0 +1,89 @@
+name: Build APK
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+env:
+  SHERPA_VERSION: "2.0.3"
+  REL: https://github.com/k2-fsa/sherpa-onnx/releases/download
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Cache native libs and models
+        id: cache
+        uses: actions/cache@v4
+        with:
+          path: |
+            app/src/main/jniLibs
+            app/src/main/assets
+          key: sherpa-${{ env.SHERPA_VERSION }}-whisper-small-v1
+
+      - name: Download sherpa-onnx native libs and models
+        if: steps.cache.outputs.cache-hit != 'true'
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/dl app/src/main/assets/whisper
+          cd /tmp/dl
+
+          curl -fSL -o libs.tar.bz2 "$REL/v$SHERPA_VERSION/sherpa-onnx-v$SHERPA_VERSION-android.tar.bz2"
+          tar xf libs.tar.bz2
+          for abi in arm64-v8a armeabi-v7a; do
+            mkdir -p "$GITHUB_WORKSPACE/app/src/main/jniLibs/$abi"
+            cp -v jniLibs/$abi/*.so "$GITHUB_WORKSPACE/app/src/main/jniLibs/$abi/"
+          done
+
+          curl -fSL -o seg.tar.bz2 "$REL/speaker-segmentation-models/sherpa-onnx-pyannote-segmentation-3-0.tar.bz2"
+          tar xf seg.tar.bz2
+          cp -v sherpa-onnx-pyannote-segmentation-3-0/model.onnx "$GITHUB_WORKSPACE/app/src/main/assets/segmentation.onnx"
+
+          curl -fSL -o "$GITHUB_WORKSPACE/app/src/main/assets/embedding.onnx" \
+            "$REL/speaker-recongition-models/3dspeaker_speech_eres2net_base_sv_zh-cn_3dspeaker_16k.onnx"
+
+          curl -fSL -o whisper.tar.bz2 "$REL/asr-models/sherpa-onnx-whisper-small.tar.bz2"
+          tar xf whisper.tar.bz2
+          for f in small-encoder.int8.onnx small-decoder.int8.onnx small-tokens.txt; do
+            cp -v sherpa-onnx-whisper-small/$f "$GITHUB_WORKSPACE/app/src/main/assets/whisper/"
+          done
+
+      - name: Show bundled files
+        run: du -ah app/src/main/jniLibs app/src/main/assets
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.7"
+
+      - name: Test and build
+        run: gradle --no-daemon :app:testReleaseUnitTest :app:assembleRelease
+
+      - name: Rename APK
+        run: |
+          mkdir -p out
+          cp app/build/outputs/apk/release/app-release.apk "out/RekamPercakapan-v1.0.${{ github.run_number }}.apk"
+          ls -lh out
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: RekamPercakapan-apk
+          path: out/*.apk
+
+      - name: Publish release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v1.0.${{ github.run_number }}
+          name: Rekam Percakapan v1.0.${{ github.run_number }}
+          files: out/*.apk
+          body: Unduh file .apk di bawah, buka di HP Android, lalu instal.
