@@ -49,7 +49,7 @@ fun namedTurns(turns: List<Turn>, names: Map<Int, String>): List<Pair<String, Tu
         val name = names[t.speaker]?.trim()?.takeIf { it.isNotEmpty() } ?: "Pembicara ${t.speaker + 1}"
         val last = out.lastOrNull()
         if (last != null && last.first.equals(name, ignoreCase = true)) {
-            out[out.lastIndex] = name to last.second.copy(end = t.end, text = last.second.text + " " + t.text)
+            out[out.lastIndex] = last.first to last.second.copy(end = t.end, text = last.second.text + " " + t.text)
         } else out += name to t
     }
     return out
